@@ -50,6 +50,16 @@ The steps, in order:
 
 Run the check after each system update, because no package is pinned.
 
+### Check the password fallback
+
+Sudo, the Admin dialog and the Lock screen must accept the password when fprintd cannot run or the Sensor does not respond. Check this by hand, in this order:
+
+1. Run `sudo systemctl mask --runtime --now fprintd`. A plain `systemctl stop` does not stop fprintd for long: D-Bus starts it again on the next request, because `/usr/share/dbus-1/system-services/net.reactivated.Fprint.service` has `SystemdService=fprintd.service`. The `--runtime` mask ends at reboot.
+2. Run `sudo -k; sudo true` and confirm that sudo asks for the password and accepts it.
+3. Run `pkexec true` and confirm that the Admin dialog accepts the password. Lock the session and confirm that the Lock screen accepts the password.
+4. Run `sudo systemctl unmask --runtime fprintd`.
+5. Run `sudo -k; sudo true`, do not touch the Sensor, and confirm that the password prompt appears after 10 seconds. This covers a Sensor that does not respond, such as during its overheating lockout.
+
 ## Undo
 
 Run these steps in order, from an open root shell:
