@@ -33,3 +33,9 @@ Avoid: unlock dialog.
 The GNOME Shell dialog that asks for authentication when an app requests administrator rights through polkit.
 
 Avoid: polkit prompt, password popup.
+
+## Replacement file
+
+A file the install command puts in `/etc` that replaces a package's file completely, so pacman neither updates it nor warns when the package's file changes: `/etc/dconf/profile/gdm` and `/etc/pam.d/polkit-1`.
+
+Avoid: copy, override, shadow file.
