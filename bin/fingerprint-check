@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# Checks, step by step, that the Dell plugin can drive the Sensor and that
-# each Replacement file still matches the package file it replaces.
+# Checks, step by step, that the Dell plugin can drive the Sensor, that each
+# Replacement file still matches the package file it replaces, and that pacman
+# has left no /etc/pam.d/sudo.pacnew to merge.
 # Prints one PASS or FAIL line per step and stops at the first failure.
 # A failing step's command output goes to stderr.
-# FINGERPRINT_ROOT, empty by default, goes before each Replacement file and
-# package file path, so that tests can use files outside /etc and /usr.
+# FINGERPRINT_ROOT, empty by default, goes before each Replacement file,
+# package file and pacnew path, so that tests can use files outside /etc and /usr.
 set -u
 
 pass() {
@@ -88,3 +89,9 @@ check_replacement_file /etc/dconf/profile/gdm gdm /usr/share/dconf/profile/gdm \
 polkit_line='auth       sufficient   pam_fprintd.so timeout=10'
 check_replacement_file /etc/pam.d/polkit-1 polkit /usr/lib/pam.d/polkit-1 \
 	"$polkit_line" "$polkit_line" 'auth       include      system-auth'
+
+if [[ -e ${FINGERPRINT_ROOT-}/etc/pam.d/sudo.pacnew ]]; then
+	fail "/etc/pam.d/sudo has no pacnew: /etc/pam.d/sudo.pacnew exists" ""
+else
+	pass "/etc/pam.d/sudo has no pacnew"
+fi

@@ -176,6 +176,25 @@ def test_all_steps_pass(tmp_path):
         "PASS fprintd sees the sensor",
         "PASS /etc/dconf/profile/gdm matches gdm",
         "PASS /etc/pam.d/polkit-1 matches polkit",
+        "PASS /etc/pam.d/sudo has no pacnew",
+    ]
+
+
+def test_sudo_pacnew_fails_step_7(tmp_path):
+    result = run_check(
+        tmp_path,
+        sensor_present=True,
+        installed={"libfprint-tod", "libfprint-goodix-53xc"},
+        fprintd_list=FPRINTD_LISTS_SENSOR,
+        files={"etc/pam.d/sudo.pacnew": "#%PAM-1.0\n"},
+    )
+
+    assert result.returncode != 0
+    assert result.stdout.splitlines() == [
+        *SENSOR_PASS_LINES,
+        GDM_PASS_LINE,
+        "PASS /etc/pam.d/polkit-1 matches polkit",
+        "FAIL /etc/pam.d/sudo has no pacnew: /etc/pam.d/sudo.pacnew exists",
     ]
 
 

@@ -23,7 +23,7 @@ Before you test sudo after an install, open a root shell in a second terminal an
 
 ### Files after a package update
 
-When a sudo update changes its PAM file, pacman writes `/etc/pam.d/sudo.pacnew`. Merge it into `/etc/pam.d/sudo`, keep the `pam_fprintd` rule, then delete `/etc/pam.d/sudo.pacnew`.
+When a sudo update changes its PAM file, pacman writes `/etc/pam.d/sudo.pacnew`. Step 7 of `bin/fingerprint-check` FAILs while that file exists. Merge it into `/etc/pam.d/sudo`, keep the `pam_fprintd` rule, then delete `/etc/pam.d/sudo.pacnew`.
 
 `/etc/dconf/profile/gdm` and `/etc/pam.d/polkit-1` are Replacement files. Each is a copy of its package's file plus one added line: `system-db:gdm` for gdm's `/usr/share/dconf/profile/gdm`, and the `pam_fprintd` rule for polkit's `/usr/lib/pam.d/polkit-1`. Pacman neither updates a Replacement file nor warns when the package's file changes. Steps 5 and 6 of `bin/fingerprint-check` compare each Replacement file with its package file (see Check).
 
@@ -51,6 +51,7 @@ The steps, in order:
 4. fprintd sees the Sensor (`fprintd-list "$USER"`).
 5. `/etc/dconf/profile/gdm` matches gdm: it has the line `system-db:gdm` once, directly after `user-db:user`, and without that line it equals `/usr/share/dconf/profile/gdm`. Without that line the Login screen accepts a finger again, so the step also FAILs when the line is missing. The step also FAILs when the line is doubled or out of place.
 6. `/etc/pam.d/polkit-1` matches polkit: it has the line `auth       sufficient   pam_fprintd.so timeout=10` once, directly before `auth       include      system-auth`, and without that line it equals `/usr/lib/pam.d/polkit-1`. The step also FAILs when the line is doubled or out of place.
+7. `/etc/pam.d/sudo.pacnew` does not exist.
 
 Run the check after each system update, because no package is pinned.
 
