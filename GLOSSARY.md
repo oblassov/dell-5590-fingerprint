@@ -15,3 +15,15 @@ Avoid: driver, blob.
 The `libfprint-tod` fork of libfprint, which can load vendor driver plugins. It replaces stock libfprint.
 
 Avoid: patched libfprint.
+
+## Login screen
+
+The GDM screen that starts a new GNOME session: after boot, after logging out, and when switching user.
+
+Avoid: greeter, first login.
+
+## Lock screen
+
+The GNOME Shell screen that unlocks a running session after it locks.
+
+Avoid: unlock dialog.

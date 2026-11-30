@@ -1,6 +1,15 @@
 #!/usr/bin/env bash
 # Installs fprintd, usbutils, TOD libfprint and the Dell plugin through yay,
 # skipping packages already installed. Run by hand: it needs sudo and compiles TOD libfprint.
+# Then installs the dconf profile and key file that turn off the finger on the Login screen,
+# and compiles them with dconf update.
 set -euo pipefail
 
+repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+
 yay -S --needed fprintd usbutils libfprint-tod libfprint-goodix-53xc
+
+for file in etc/dconf/profile/gdm etc/dconf/db/gdm.d/00-fingerprint; do
+	sudo install -Dm644 "$repo/$file" "/$file"
+done
+sudo dconf update
