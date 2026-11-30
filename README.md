@@ -1,0 +1,89 @@
+# Fingerprint login on the Dell G5 5590
+
+This repository sets up the Sensor of the Dell G5 5590 on Arch Linux with GNOME. The Lock screen, sudo and the Admin dialog accept a finger. The Login screen asks only for the password. It covers the Dell G5 5590 only.
+
+## Install
+
+Run `bin/fingerprint-install` by hand, from a terminal. It uses sudo and compiles TOD libfprint, so it cannot run unattended.
+
+The script does these things:
+
+1. It installs fprintd, usbutils, TOD libfprint (`libfprint-tod`) and the Dell plugin (`libfprint-goodix-53xc`) through yay. It skips packages that are already installed.
+2. It installs the dconf profile `/etc/dconf/profile/gdm` and the key file `/etc/dconf/db/gdm.d/00-fingerprint`, which turn the finger off on the Login screen.
+3. It installs `/etc/pam.d/sudo` and `/etc/pam.d/polkit-1`, which let sudo and the Admin dialog try the finger for 10 seconds before asking for the password.
+4. It runs `dconf update` to compile the dconf files.
+
+The reasons for this setup:
+
+- The Lock screen, sudo and the Admin dialog accept a finger. The Login screen, text consoles and `su` accept only the password, because only the password unlocks the GNOME keyring.
+- Automatic login must be off (Settings, then Users, then Automatic Login). Automatic login skips the Login screen and leaves the keyring locked.
+- Every place that accepts a finger also accepts the password.
+
+Before you test sudo after an install, open a root shell in a second terminal and keep it open. If the new `/etc/pam.d/sudo` breaks sudo, use that shell to repair it.
+
+### PAM files after a package update
+
+When a sudo update changes its PAM file, pacman writes `/etc/pam.d/sudo.pacnew`. Merge it into `/etc/pam.d/sudo`, keep the `pam_fprintd` rule, then delete `/etc/pam.d/sudo.pacnew`.
+
+`/etc/pam.d/polkit-1` is a copy of polkit's `/usr/lib/pam.d/polkit-1` plus the `pam_fprintd` rule. It replaces the package's file completely, and pacman gives no warning when polkit changes its own file. After each polkit update, compare the two files:
+
+```sh
+diff /usr/lib/pam.d/polkit-1 /etc/pam.d/polkit-1
+```
+
+The only difference should be the `pam_fprintd` line.
+
+## Enroll
+
+Enroll a finger in GNOME Settings (Users, then Fingerprint Login) or with `fprintd-enroll`. The project does not script enrollment, because it needs several physical touches.
+
+## Check
+
+Run `bin/fingerprint-check`. It prints one PASS or FAIL line per step and stops at the first failure. When a step fails, it prints that step's command output on stderr.
+
+The steps, in order:
+
+1. The Sensor is on USB (`lsusb -d 27c6:530c`).
+2. TOD libfprint is installed, not stock libfprint (`pacman -Q libfprint-tod`). A system update can put stock libfprint back.
+3. The Dell plugin is installed (`pacman -Q libfprint-goodix-53xc`).
+4. fprintd sees the Sensor (`fprintd-list "$USER"`).
+
+Run the check after each system update, because no package is pinned.
+
+## Undo
+
+Run these steps in order, from an open root shell:
+
+1. Remove the fingerprint rule from sudo:
+
+   ```sh
+   sed -i '/pam_fprintd/d' /etc/pam.d/sudo
+   ```
+
+   Never delete `/etc/pam.d/sudo`. Without it, sudo falls back to `/etc/pam.d/other`, whose `pam_deny.so` refuses everyone.
+
+2. Delete `/etc/pam.d/polkit-1`, so that polkit uses `/usr/lib/pam.d/polkit-1` again:
+
+   ```sh
+   rm /etc/pam.d/polkit-1
+   ```
+
+3. Delete the dconf profile and key file, then compile dconf again:
+
+   ```sh
+   rm /etc/dconf/profile/gdm /etc/dconf/db/gdm.d/00-fingerprint
+   dconf update
+   ```
+
+4. Remove the Dell plugin, then install stock libfprint. Pacman may ask to replace `libfprint-tod`:
+
+   ```sh
+   pacman -Rns libfprint-goodix-53xc
+   pacman -S libfprint
+   ```
+
+## Known quirks of the Sensor
+
+- Press and hold about a second for each enrollment stage.
+- The Sensor locks itself out after repeated touches to protect against overheating. Use the password until it accepts touches again.
+- When fprintd reports `AlreadyInUse`, run `sudo systemctl restart fprintd` to clear it.
