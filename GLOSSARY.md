@@ -27,3 +27,9 @@ Avoid: greeter, first login.
 The GNOME Shell screen that unlocks a running session after it locks.
 
 Avoid: unlock dialog.
+
+## Admin dialog
+
+The GNOME Shell dialog that asks for authentication when an app requests administrator rights through polkit.
+
+Avoid: polkit prompt, password popup.

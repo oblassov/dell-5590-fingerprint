@@ -3,13 +3,15 @@
 # skipping packages already installed. Run by hand: it needs sudo and compiles TOD libfprint.
 # Then installs the dconf profile and key file that turn off the finger on the Login screen,
 # and compiles them with dconf update.
+# Also installs the PAM files that let sudo and the Admin dialog take a finger before the password.
+# /etc/pam.d/polkit-1 replaces the package's /usr/lib/pam.d/polkit-1 completely.
 set -euo pipefail
 
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 
 yay -S --needed fprintd usbutils libfprint-tod libfprint-goodix-53xc
 
-for file in etc/dconf/profile/gdm etc/dconf/db/gdm.d/00-fingerprint; do
+for file in etc/dconf/profile/gdm etc/dconf/db/gdm.d/00-fingerprint etc/pam.d/sudo etc/pam.d/polkit-1; do
 	sudo install -Dm644 "$repo/$file" "/$file"
 done
 sudo dconf update
