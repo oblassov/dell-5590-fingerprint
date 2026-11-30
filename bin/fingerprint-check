@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# Checks, step by step, that the Dell plugin can drive the Sensor.
+# Prints one PASS or FAIL line per step and stops at the first failure.
+# A failing step's command output goes to stderr.
+set -u
+
+pass() {
+	printf 'PASS %s\n' "$1"
+}
+
+fail() {
+	printf 'FAIL %s\n' "$1"
+	printf '%s\n' "$2" >&2
+	exit 1
+}
+
+if output=$(lsusb -d 27c6:530c 2>&1); then
+	pass "Sensor on USB"
+else
+	fail "Sensor on USB: lsusb -d 27c6:530c found no sensor" "$output"
+fi
+
+if tod_output=$(pacman -Q libfprint-tod 2>&1); then
+	pass "TOD libfprint installed"
+elif pacman -Q libfprint >/dev/null 2>&1; then
+	fail "TOD libfprint installed: stock libfprint is installed instead" "$tod_output"
+else
+	fail "TOD libfprint installed: pacman -Q libfprint-tod found no package" "$tod_output"
+fi
+
+if output=$(pacman -Q libfprint-goodix-53xc 2>&1); then
+	pass "Dell plugin installed"
+else
+	fail "Dell plugin installed: pacman -Q libfprint-goodix-53xc found no package" "$output"
+fi
+
+if output=$(fprintd-list "$USER" 2>&1); then
+	pass "fprintd sees the sensor"
+else
+	fail "fprintd sees the sensor: fprintd-list lists no sensor" "$output"
+fi

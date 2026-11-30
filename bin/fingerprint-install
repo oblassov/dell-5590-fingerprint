@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# Installs fprintd, usbutils, TOD libfprint and the Dell plugin through yay,
+# skipping packages already installed. Run by hand: it needs sudo and compiles TOD libfprint.
+set -euo pipefail
+
+yay -S --needed fprintd usbutils libfprint-tod libfprint-goodix-53xc
