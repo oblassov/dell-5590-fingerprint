@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
-# Checks, step by step, that the Dell plugin can drive the Sensor.
+# Checks, step by step, that the Dell plugin can drive the Sensor and that
+# each Replacement file still matches the package file it replaces.
 # Prints one PASS or FAIL line per step and stops at the first failure.
 # A failing step's command output goes to stderr.
+# FINGERPRINT_ROOT, empty by default, goes before each Replacement file and
+# package file path, so that tests can use files outside /etc and /usr.
 set -u
 
 pass() {
@@ -12,6 +15,45 @@ fail() {
 	printf 'FAIL %s\n' "$1"
 	printf '%s\n' "$2" >&2
 	exit 1
+}
+
+# Passes when the Replacement file has the added line exactly once, at its
+# place, and without that line equals the package file byte for byte.
+# The place is where first_line is directly followed by second_line, and the
+# added line is one of the two. Only reads, never edits a file.
+check_replacement_file() {
+	local replacement_file=$1 package=$2 package_file=$3 added_line=$4
+	local first_line=$5 second_line=$6
+	local step="$replacement_file matches $package"
+	local root=${FINGERPRINT_ROOT-}
+	local output
+
+	if [[ ! -f $root$package_file ]]; then
+		fail "$step: $package_file is missing" ""
+	fi
+
+	if [[ ! -f $root$replacement_file ]]; then
+		fail "$step: $replacement_file is missing" ""
+	fi
+
+	if ! grep -qxF -- "$added_line" "$root$replacement_file"; then
+		fail "$step: $replacement_file lacks the line $added_line" ""
+	fi
+
+	if ! added=$added_line first=$first_line second=$second_line awk '
+		$0 == ENVIRON["added"] { count++ }
+		previous == ENVIRON["first"] && $0 == ENVIRON["second"] { at_place = 1 }
+		{ previous = $0 }
+		END { exit !(count == 1 && at_place) }
+	' "$root$replacement_file"; then
+		fail "$step: $replacement_file has the line $added_line out of place" ""
+	fi
+
+	if output=$(grep -vxF -- "$added_line" "$root$replacement_file" | diff -- "$root$package_file" - 2>&1); then
+		pass "$step"
+	else
+		fail "$step: $package_file changed" "$output"
+	fi
 }
 
 if output=$(lsusb -d 27c6:530c 2>&1); then
@@ -39,3 +81,10 @@ if output=$(fprintd-list "$USER" 2>&1); then
 else
 	fail "fprintd sees the sensor: fprintd-list lists no sensor" "$output"
 fi
+
+check_replacement_file /etc/dconf/profile/gdm gdm /usr/share/dconf/profile/gdm \
+	'system-db:gdm' 'user-db:user' 'system-db:gdm'
+
+polkit_line='auth       sufficient   pam_fprintd.so timeout=10'
+check_replacement_file /etc/pam.d/polkit-1 polkit /usr/lib/pam.d/polkit-1 \
+	"$polkit_line" "$polkit_line" 'auth       include      system-auth'

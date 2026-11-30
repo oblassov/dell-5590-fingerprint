@@ -21,17 +21,19 @@ The reasons for this setup:
 
 Before you test sudo after an install, open a root shell in a second terminal and keep it open. If the new `/etc/pam.d/sudo` breaks sudo, use that shell to repair it.
 
-### PAM files after a package update
+### Files after a package update
 
 When a sudo update changes its PAM file, pacman writes `/etc/pam.d/sudo.pacnew`. Merge it into `/etc/pam.d/sudo`, keep the `pam_fprintd` rule, then delete `/etc/pam.d/sudo.pacnew`.
 
-`/etc/pam.d/polkit-1` is a copy of polkit's `/usr/lib/pam.d/polkit-1` plus the `pam_fprintd` rule. It replaces the package's file completely, and pacman gives no warning when polkit changes its own file. After each polkit update, compare the two files:
+`/etc/dconf/profile/gdm` and `/etc/pam.d/polkit-1` are Replacement files. Each is a copy of its package's file plus one added line: `system-db:gdm` for gdm's `/usr/share/dconf/profile/gdm`, and the `pam_fprintd` rule for polkit's `/usr/lib/pam.d/polkit-1`. Pacman neither updates a Replacement file nor warns when the package's file changes. Steps 5 and 6 of `bin/fingerprint-check` compare each Replacement file with its package file (see Check).
 
-```sh
-diff /usr/lib/pam.d/polkit-1 /etc/pam.d/polkit-1
-```
+When step 5 or 6 FAILs, rebuild the repository's Replacement file, `etc/dconf/profile/gdm` or `etc/pam.d/polkit-1`, from the new package file:
 
-The only difference should be the `pam_fprintd` line.
+1. Copy the new package file over the repository's Replacement file.
+2. Put the added line back: `system-db:gdm` after `user-db:user` for gdm, or `auth       sufficient   pam_fprintd.so timeout=10` before `auth       include      system-auth` for polkit.
+3. Run `bin/fingerprint-install`, then `bin/fingerprint-check`.
+
+Fix the repository's file, not only the file in `/etc`, because the install command copies from the repository and the next install undoes a fix made to `/etc` alone.
 
 ## Enroll
 
@@ -47,6 +49,8 @@ The steps, in order:
 2. TOD libfprint is installed, not stock libfprint (`pacman -Q libfprint-tod`). A system update can put stock libfprint back.
 3. The Dell plugin is installed (`pacman -Q libfprint-goodix-53xc`).
 4. fprintd sees the Sensor (`fprintd-list "$USER"`).
+5. `/etc/dconf/profile/gdm` matches gdm: it has the line `system-db:gdm` once, directly after `user-db:user`, and without that line it equals `/usr/share/dconf/profile/gdm`. Without that line the Login screen accepts a finger again, so the step also FAILs when the line is missing. The step also FAILs when the line is doubled or out of place.
+6. `/etc/pam.d/polkit-1` matches polkit: it has the line `auth       sufficient   pam_fprintd.so timeout=10` once, directly before `auth       include      system-auth`, and without that line it equals `/usr/lib/pam.d/polkit-1`. The step also FAILs when the line is doubled or out of place.
 
 Run the check after each system update, because no package is pinned.
 

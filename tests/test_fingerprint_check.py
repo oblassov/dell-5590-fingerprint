@@ -2,12 +2,50 @@ import os
 import subprocess
 from pathlib import Path
 
+import pytest
+
 CHECK = Path(__file__).resolve().parent.parent / "bin" / "fingerprint-check"
 
 FPRINTD_LISTS_SENSOR = (
     "echo 'found 1 devices'\necho 'Device at /net/reactivated/Fprint/Device/0'\n"
 )
 FPRINTD_LISTS_NOTHING = "echo 'No devices available'\nexit 1\n"
+
+GDM_PACKAGE_FILE = "user-db:user\nfile-db:/usr/share/gdm/greeter-dconf-defaults\n"
+GDM_REPLACEMENT_FILE = (
+    "user-db:user\nsystem-db:gdm\nfile-db:/usr/share/gdm/greeter-dconf-defaults\n"
+)
+POLKIT_PACKAGE_FILE = (
+    "#%PAM-1.0\n"
+    "\n"
+    "auth       include      system-auth\n"
+    "account    include      system-auth\n"
+    "password   include      system-auth\n"
+    "session    include      system-auth\n"
+)
+POLKIT_REPLACEMENT_FILE = (
+    "#%PAM-1.0\n"
+    "\n"
+    "auth       sufficient   pam_fprintd.so timeout=10\n"
+    "auth       include      system-auth\n"
+    "account    include      system-auth\n"
+    "password   include      system-auth\n"
+    "session    include      system-auth\n"
+)
+SENSOR_PASS_LINES = [
+    "PASS Sensor on USB",
+    "PASS TOD libfprint installed",
+    "PASS Dell plugin installed",
+    "PASS fprintd sees the sensor",
+]
+GDM_PASS_LINE = "PASS /etc/dconf/profile/gdm matches gdm"
+LINES_BEFORE = {"gdm": SENSOR_PASS_LINES, "polkit": [*SENSOR_PASS_LINES, GDM_PASS_LINE]}
+MATCHING_FILES = {
+    "usr/share/dconf/profile/gdm": GDM_PACKAGE_FILE,
+    "etc/dconf/profile/gdm": GDM_REPLACEMENT_FILE,
+    "usr/lib/pam.d/polkit-1": POLKIT_PACKAGE_FILE,
+    "etc/pam.d/polkit-1": POLKIT_REPLACEMENT_FILE,
+}
 
 
 def write_stub(stub_dir, name, body):
@@ -16,8 +54,19 @@ def write_stub(stub_dir, name, body):
     stub.chmod(0o755)
 
 
-def run_check(tmp_path, sensor_present, installed, fprintd_list):
-    """Run fingerprint-check with stub lsusb, pacman and fprintd-list first on PATH."""
+def write_files(root, files):
+    """Write each file under root, skipping a path whose text is None."""
+    for path, text in files.items():
+        if text is not None:
+            (root / path).parent.mkdir(parents=True, exist_ok=True)
+            (root / path).write_text(text)
+
+
+def run_check(tmp_path, sensor_present, installed, fprintd_list, files=None):
+    """Run fingerprint-check with stub lsusb, pacman and fprintd-list first on PATH.
+
+    FINGERPRINT_ROOT is tmp_path, which holds MATCHING_FILES updated by files.
+    """
     if sensor_present:
         write_stub(
             tmp_path,
@@ -39,7 +88,13 @@ def run_check(tmp_path, sensor_present, installed, fprintd_list):
 
     write_stub(tmp_path, "fprintd-list", fprintd_list)
 
-    env = {**os.environ, "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}"}
+    write_files(tmp_path, {**MATCHING_FILES, **(files or {})})
+
+    env = {
+        **os.environ,
+        "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}",
+        "FINGERPRINT_ROOT": str(tmp_path),
+    }
     return subprocess.run([CHECK], check=False, env=env, capture_output=True, text=True)
 
 
@@ -119,6 +174,8 @@ def test_all_steps_pass(tmp_path):
         "PASS TOD libfprint installed",
         "PASS Dell plugin installed",
         "PASS fprintd sees the sensor",
+        "PASS /etc/dconf/profile/gdm matches gdm",
+        "PASS /etc/pam.d/polkit-1 matches polkit",
     ]
 
 
@@ -139,3 +196,251 @@ def test_fprintd_list_error_reaches_stderr(tmp_path):
     assert result.stdout.splitlines()[-1] == (
         "FAIL fprintd sees the sensor: fprintd-list lists no sensor"
     )
+
+
+@pytest.mark.parametrize(
+    ("package", "files", "changed_line", "fail_line"),
+    [
+        (
+            "gdm",
+            {"usr/share/dconf/profile/gdm": "user-db:user\nfile-db:/usr/share/gdm/x\n"},
+            "file-db:/usr/share/gdm/x",
+            (
+                "FAIL /etc/dconf/profile/gdm matches gdm: "
+                "/usr/share/dconf/profile/gdm changed"
+            ),
+        ),
+        (
+            "polkit",
+            {
+                "usr/lib/pam.d/polkit-1": POLKIT_PACKAGE_FILE.replace(
+                    "session    include      system-auth",
+                    "session    include      system-login",
+                )
+            },
+            "session    include      system-login",
+            "FAIL /etc/pam.d/polkit-1 matches polkit: /usr/lib/pam.d/polkit-1 changed",
+        ),
+    ],
+    ids=["gdm", "polkit"],
+)
+def test_changed_package_file_fails_and_shows_the_diff(
+    tmp_path, package, files, changed_line, fail_line
+):
+    result = run_check(
+        tmp_path,
+        sensor_present=True,
+        installed={"libfprint-tod", "libfprint-goodix-53xc"},
+        fprintd_list=FPRINTD_LISTS_SENSOR,
+        files=files,
+    )
+
+    assert result.returncode != 0
+    assert result.stdout.splitlines() == [*LINES_BEFORE[package], fail_line]
+    assert changed_line in result.stderr
+
+
+@pytest.mark.parametrize(
+    ("package", "missing_file", "fail_line"),
+    [
+        (
+            "gdm",
+            "usr/share/dconf/profile/gdm",
+            (
+                "FAIL /etc/dconf/profile/gdm matches gdm: "
+                "/usr/share/dconf/profile/gdm is missing"
+            ),
+        ),
+        (
+            "polkit",
+            "usr/lib/pam.d/polkit-1",
+            (
+                "FAIL /etc/pam.d/polkit-1 matches polkit: "
+                "/usr/lib/pam.d/polkit-1 is missing"
+            ),
+        ),
+    ],
+    ids=["gdm", "polkit"],
+)
+def test_missing_package_file_fails(tmp_path, package, missing_file, fail_line):
+    result = run_check(
+        tmp_path,
+        sensor_present=True,
+        installed={"libfprint-tod", "libfprint-goodix-53xc"},
+        fprintd_list=FPRINTD_LISTS_SENSOR,
+        files={missing_file: None},
+    )
+
+    assert result.returncode != 0
+    assert result.stdout.splitlines() == [*LINES_BEFORE[package], fail_line]
+
+
+@pytest.mark.parametrize(
+    ("package", "missing_file", "fail_line"),
+    [
+        (
+            "gdm",
+            "etc/dconf/profile/gdm",
+            "FAIL /etc/dconf/profile/gdm matches gdm: /etc/dconf/profile/gdm is missing",
+        ),
+        (
+            "polkit",
+            "etc/pam.d/polkit-1",
+            "FAIL /etc/pam.d/polkit-1 matches polkit: /etc/pam.d/polkit-1 is missing",
+        ),
+    ],
+    ids=["gdm", "polkit"],
+)
+def test_missing_replacement_file_fails(tmp_path, package, missing_file, fail_line):
+    result = run_check(
+        tmp_path,
+        sensor_present=True,
+        installed={"libfprint-tod", "libfprint-goodix-53xc"},
+        fprintd_list=FPRINTD_LISTS_SENSOR,
+        files={missing_file: None},
+    )
+
+    assert result.returncode != 0
+    assert result.stdout.splitlines() == [*LINES_BEFORE[package], fail_line]
+
+
+@pytest.mark.parametrize(
+    ("package", "files", "fail_line"),
+    [
+        (
+            "gdm",
+            {"etc/dconf/profile/gdm": GDM_PACKAGE_FILE},
+            (
+                "FAIL /etc/dconf/profile/gdm matches gdm: "
+                "/etc/dconf/profile/gdm lacks the line system-db:gdm"
+            ),
+        ),
+        (
+            "polkit",
+            {"etc/pam.d/polkit-1": POLKIT_PACKAGE_FILE},
+            (
+                "FAIL /etc/pam.d/polkit-1 matches polkit: /etc/pam.d/polkit-1 lacks the line "
+                "auth       sufficient   pam_fprintd.so timeout=10"
+            ),
+        ),
+    ],
+    ids=["gdm", "polkit"],
+)
+def test_replacement_file_without_added_line_fails(tmp_path, package, files, fail_line):
+    result = run_check(
+        tmp_path,
+        sensor_present=True,
+        installed={"libfprint-tod", "libfprint-goodix-53xc"},
+        fprintd_list=FPRINTD_LISTS_SENSOR,
+        files=files,
+    )
+
+    assert result.returncode != 0
+    assert result.stdout.splitlines() == [*LINES_BEFORE[package], fail_line]
+
+
+def test_polkit_added_line_with_single_spaces_fails(tmp_path):
+    result = run_check(
+        tmp_path,
+        sensor_present=True,
+        installed={"libfprint-tod", "libfprint-goodix-53xc"},
+        fprintd_list=FPRINTD_LISTS_SENSOR,
+        files={
+            "etc/pam.d/polkit-1": POLKIT_REPLACEMENT_FILE.replace(
+                "auth       sufficient   pam_fprintd.so",
+                "auth sufficient pam_fprintd.so",
+            )
+        },
+    )
+
+    assert result.returncode != 0
+    assert result.stdout.splitlines() == [
+        *LINES_BEFORE["polkit"],
+        (
+            "FAIL /etc/pam.d/polkit-1 matches polkit: /etc/pam.d/polkit-1 lacks the line "
+            "auth       sufficient   pam_fprintd.so timeout=10"
+        ),
+    ]
+
+
+GDM_FAIL_OUT_OF_PLACE = (
+    "FAIL /etc/dconf/profile/gdm matches gdm: "
+    "/etc/dconf/profile/gdm has the line system-db:gdm out of place"
+)
+POLKIT_FAIL_OUT_OF_PLACE = (
+    "FAIL /etc/pam.d/polkit-1 matches polkit: /etc/pam.d/polkit-1 has the line "
+    "auth       sufficient   pam_fprintd.so timeout=10 out of place"
+)
+
+
+@pytest.mark.parametrize(
+    ("package", "files", "fail_line"),
+    [
+        (
+            "gdm",
+            {
+                "etc/dconf/profile/gdm": (
+                    "system-db:gdm\n"
+                    "user-db:user\n"
+                    "file-db:/usr/share/gdm/greeter-dconf-defaults\n"
+                )
+            },
+            GDM_FAIL_OUT_OF_PLACE,
+        ),
+        (
+            "gdm",
+            {
+                "etc/dconf/profile/gdm": (
+                    "user-db:user\n"
+                    "system-db:gdm\n"
+                    "system-db:gdm\n"
+                    "file-db:/usr/share/gdm/greeter-dconf-defaults\n"
+                )
+            },
+            GDM_FAIL_OUT_OF_PLACE,
+        ),
+        (
+            "polkit",
+            {
+                "etc/pam.d/polkit-1": (
+                    "#%PAM-1.0\n"
+                    "\n"
+                    "auth       include      system-auth\n"
+                    "auth       sufficient   pam_fprintd.so timeout=10\n"
+                    "account    include      system-auth\n"
+                    "password   include      system-auth\n"
+                    "session    include      system-auth\n"
+                )
+            },
+            POLKIT_FAIL_OUT_OF_PLACE,
+        ),
+        (
+            "polkit",
+            {
+                "etc/pam.d/polkit-1": (
+                    "#%PAM-1.0\n"
+                    "\n"
+                    "auth       sufficient   pam_fprintd.so timeout=10\n"
+                    "auth       sufficient   pam_fprintd.so timeout=10\n"
+                    "auth       include      system-auth\n"
+                    "account    include      system-auth\n"
+                    "password   include      system-auth\n"
+                    "session    include      system-auth\n"
+                )
+            },
+            POLKIT_FAIL_OUT_OF_PLACE,
+        ),
+    ],
+    ids=["gdm-moved", "gdm-twice", "polkit-moved", "polkit-twice"],
+)
+def test_added_line_out_of_place_or_twice_fails(tmp_path, package, files, fail_line):
+    result = run_check(
+        tmp_path,
+        sensor_present=True,
+        installed={"libfprint-tod", "libfprint-goodix-53xc"},
+        fprintd_list=FPRINTD_LISTS_SENSOR,
+        files=files,
+    )
+
+    assert result.returncode != 0
+    assert result.stdout.splitlines() == [*LINES_BEFORE[package], fail_line]
