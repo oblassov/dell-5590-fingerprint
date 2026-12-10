@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Checks, step by step, that the Dell plugin can drive the Sensor, that each
-# Replacement file still matches the package file it replaces, and that pacman
-# has left no /etc/pam.d/sudo.pacnew to merge.
+# Checks, step by step, that the Driver package is installed and held back from
+# upgrades and fprintd sees the Sensor, that each Replacement file still matches
+# the package file it replaces, and that pacman has left no
+# /etc/pam.d/sudo.pacnew to merge.
 # Prints one PASS or FAIL line per step and stops at the first failure.
 # A failing step's command output goes to stderr.
 # FINGERPRINT_ROOT, empty by default, goes before each Replacement file,
@@ -63,18 +64,20 @@ else
 	fail "Sensor on USB: lsusb -d 27c6:530c found no sensor" "$output"
 fi
 
-if tod_output=$(pacman -Q libfprint-tod 2>&1); then
-	pass "TOD libfprint installed"
-elif pacman -Q libfprint >/dev/null 2>&1; then
-	fail "TOD libfprint installed: stock libfprint is installed instead" "$tod_output"
+driver_package=libfprint-goodix53x5-533c-git
+
+if package_output=$(pacman -Q "$driver_package" 2>&1); then
+	pass "Driver package installed"
+elif pacman -Q fprintd >/dev/null 2>&1; then
+	fail "Driver package installed: Arch's fprintd is installed instead" "$package_output"
 else
-	fail "TOD libfprint installed: pacman -Q libfprint-tod found no package" "$tod_output"
+	fail "Driver package installed: pacman -Q $driver_package found no package" "$package_output"
 fi
 
-if output=$(pacman -Q libfprint-goodix-53xc 2>&1); then
-	pass "Dell plugin installed"
+if pacman-conf IgnorePkg | grep -qxF -- "$driver_package"; then
+	pass "Driver package in IgnorePkg"
 else
-	fail "Dell plugin installed: pacman -Q libfprint-goodix-53xc found no package" "$output"
+	fail "Driver package in IgnorePkg: /etc/pacman.conf does not hold back $driver_package" ""
 fi
 
 if output=$(fprintd-list "$USER" 2>&1); then

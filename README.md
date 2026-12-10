@@ -41,6 +41,14 @@ When step 5 or 6 FAILs, rebuild the repository's Replacement file, `etc/dconf/pr
 
 Fix the repository's file, not only the file in `/etc`, because the install command copies from the repository and the next install undoes a fix made to `/etc` alone.
 
+## Driver package
+
+`packaging/goodix53x5-530c` builds the Driver package. Its `PKGBUILD` is the AUR package `libfprint-goodix53x5-533c-git` with two changes: the driver source is pinned to commit `52584a5`, and `530c.patch` adds `27c6:530c` to the Open driver. `docs/adr/0001-open-driver.md` records why the Sensor runs on the Open driver.
+
+Run `bin/fingerprint-install` again when the Driver package must be rebuilt, such as when a library it links against changes after a system update and fprintd stops starting.
+
+The patch is upstream as `nikicat/goodix53x5-libfprint#1`, on top of `seaweeduk/goodix53x5-libfprint#334`. Once both are merged and the AUR package lists `27c6:530c`, install the AUR package instead, delete `packaging/goodix53x5-530c`, and remove the Driver package from `IgnorePkg` and step 3 from the check.
+
 ## Enroll
 
 Enroll a finger in GNOME Settings (Users, then Fingerprint Login) or with `fprintd-enroll`. The project does not script enrollment, because it needs several physical touches.
@@ -52,14 +60,14 @@ Run `bin/fingerprint-check`. It prints one PASS or FAIL line per step and stops 
 The steps, in order:
 
 1. The Sensor is on USB (`lsusb -d 27c6:530c`).
-2. TOD libfprint is installed, not stock libfprint (`pacman -Q libfprint-tod`). A system update can put stock libfprint back.
-3. The Dell plugin is installed (`pacman -Q libfprint-goodix-53xc`).
+2. The Driver package is installed, not Arch's fprintd (`pacman -Q libfprint-goodix53x5-533c-git`). Installing Arch's fprintd removes the Driver package.
+3. `/etc/pacman.conf` holds the Driver package back (`pacman-conf IgnorePkg` lists `libfprint-goodix53x5-533c-git`). See Install.
 4. fprintd sees the Sensor (`fprintd-list "$USER"`).
 5. `/etc/dconf/profile/gdm` matches gdm: it has the line `system-db:gdm` once, directly after `user-db:user`, and without that line it equals `/usr/share/dconf/profile/gdm`. Without that line the Login screen accepts a finger again, so the step also FAILs when the line is missing. The step also FAILs when the line is doubled or out of place.
 6. `/etc/pam.d/polkit-1` matches polkit: it has the line `auth       sufficient   pam_fprintd.so timeout=10` once, directly before `auth       include      system-auth`, and without that line it equals `/usr/lib/pam.d/polkit-1`. The step also FAILs when the line is doubled or out of place.
 7. `/etc/pam.d/sudo.pacnew` does not exist.
 
-Run the check after each system update, because no package is pinned.
+Run the check after each system update, because an update can change the package file behind a Replacement file.
 
 ### Check the password fallback
 

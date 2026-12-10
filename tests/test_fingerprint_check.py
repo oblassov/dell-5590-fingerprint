@@ -32,10 +32,11 @@ POLKIT_REPLACEMENT_FILE = (
     "password   include      system-auth\n"
     "session    include      system-auth\n"
 )
+DRIVER_PACKAGE = "libfprint-goodix53x5-533c-git"
 SENSOR_PASS_LINES = [
     "PASS Sensor on USB",
-    "PASS TOD libfprint installed",
-    "PASS Dell plugin installed",
+    "PASS Driver package installed",
+    "PASS Driver package in IgnorePkg",
     "PASS fprintd sees the sensor",
 ]
 GDM_PASS_LINE = "PASS /etc/dconf/profile/gdm matches gdm"
@@ -62,10 +63,19 @@ def write_files(root, files):
             (root / path).write_text(text)
 
 
-def run_check(tmp_path, sensor_present, installed, fprintd_list, files=None):
-    """Run fingerprint-check with stub lsusb, pacman and fprintd-list first on PATH.
+def run_check(
+    tmp_path,
+    sensor_present,
+    installed,
+    fprintd_list,
+    files=None,
+    ignored=(DRIVER_PACKAGE,),
+):
+    """Run fingerprint-check with stub lsusb, pacman, pacman-conf and fprintd-list
+    first on PATH.
 
-    FINGERPRINT_ROOT is tmp_path, which holds MATCHING_FILES updated by files.
+    pacman-conf lists ignored as IgnorePkg. FINGERPRINT_ROOT is tmp_path, which
+    holds MATCHING_FILES updated by files.
     """
     if sensor_present:
         write_stub(
@@ -86,6 +96,11 @@ def run_check(tmp_path, sensor_present, installed, fprintd_list, files=None):
         + "esac\n",
     )
 
+    ignore_lines = "".join(f"echo '{name}'\n" for name in ignored)
+    write_stub(
+        tmp_path, "pacman-conf", '[ "$1" = IgnorePkg ] || exit 1\n' + ignore_lines
+    )
+
     write_stub(tmp_path, "fprintd-list", fprintd_list)
 
     write_files(tmp_path, {**MATCHING_FILES, **(files or {})})
@@ -102,7 +117,7 @@ def test_missing_sensor_fails_step_1(tmp_path):
     result = run_check(
         tmp_path,
         sensor_present=False,
-        installed={"libfprint-tod", "libfprint-goodix-53xc"},
+        installed={DRIVER_PACKAGE},
         fprintd_list=FPRINTD_LISTS_SENSOR,
     )
 
@@ -112,34 +127,56 @@ def test_missing_sensor_fails_step_1(tmp_path):
     ]
 
 
-def test_stock_libfprint_fails_step_2_and_names_it(tmp_path):
+def test_missing_driver_package_fails_step_2(tmp_path):
     result = run_check(
         tmp_path,
         sensor_present=True,
-        installed={"libfprint"},
+        installed=set(),
         fprintd_list=FPRINTD_LISTS_SENSOR,
     )
 
     assert result.returncode != 0
     assert result.stdout.splitlines() == [
         "PASS Sensor on USB",
-        "FAIL TOD libfprint installed: stock libfprint is installed instead",
+        (
+            "FAIL Driver package installed: "
+            "pacman -Q libfprint-goodix53x5-533c-git found no package"
+        ),
     ]
 
 
-def test_missing_dell_plugin_fails_step_3(tmp_path):
+def test_arch_fprintd_fails_step_2_and_names_it(tmp_path):
     result = run_check(
         tmp_path,
         sensor_present=True,
-        installed={"libfprint-tod"},
+        installed={"fprintd"},
         fprintd_list=FPRINTD_LISTS_SENSOR,
     )
 
     assert result.returncode != 0
     assert result.stdout.splitlines() == [
         "PASS Sensor on USB",
-        "PASS TOD libfprint installed",
-        "FAIL Dell plugin installed: pacman -Q libfprint-goodix-53xc found no package",
+        "FAIL Driver package installed: Arch's fprintd is installed instead",
+    ]
+
+
+def test_driver_package_missing_from_ignorepkg_fails_step_3(tmp_path):
+    result = run_check(
+        tmp_path,
+        sensor_present=True,
+        installed={DRIVER_PACKAGE},
+        fprintd_list=FPRINTD_LISTS_SENSOR,
+        ignored=("linux",),
+    )
+
+    assert result.returncode != 0
+    assert result.stdout.splitlines() == [
+        "PASS Sensor on USB",
+        "PASS Driver package installed",
+        (
+            "FAIL Driver package in IgnorePkg: "
+            "/etc/pacman.conf does not hold back libfprint-goodix53x5-533c-git"
+        ),
     ]
 
 
@@ -147,15 +184,15 @@ def test_no_fprintd_device_fails_step_4(tmp_path):
     result = run_check(
         tmp_path,
         sensor_present=True,
-        installed={"libfprint-tod", "libfprint-goodix-53xc"},
+        installed={DRIVER_PACKAGE},
         fprintd_list=FPRINTD_LISTS_NOTHING,
     )
 
     assert result.returncode != 0
     assert result.stdout.splitlines() == [
         "PASS Sensor on USB",
-        "PASS TOD libfprint installed",
-        "PASS Dell plugin installed",
+        "PASS Driver package installed",
+        "PASS Driver package in IgnorePkg",
         "FAIL fprintd sees the sensor: fprintd-list lists no sensor",
     ]
 
@@ -164,15 +201,15 @@ def test_all_steps_pass(tmp_path):
     result = run_check(
         tmp_path,
         sensor_present=True,
-        installed={"libfprint-tod", "libfprint-goodix-53xc"},
+        installed={DRIVER_PACKAGE},
         fprintd_list=FPRINTD_LISTS_SENSOR,
     )
 
     assert result.returncode == 0
     assert result.stdout.splitlines() == [
         "PASS Sensor on USB",
-        "PASS TOD libfprint installed",
-        "PASS Dell plugin installed",
+        "PASS Driver package installed",
+        "PASS Driver package in IgnorePkg",
         "PASS fprintd sees the sensor",
         "PASS /etc/dconf/profile/gdm matches gdm",
         "PASS /etc/pam.d/polkit-1 matches polkit",
@@ -184,7 +221,7 @@ def test_sudo_pacnew_fails_step_7(tmp_path):
     result = run_check(
         tmp_path,
         sensor_present=True,
-        installed={"libfprint-tod", "libfprint-goodix-53xc"},
+        installed={DRIVER_PACKAGE},
         fprintd_list=FPRINTD_LISTS_SENSOR,
         files={"etc/pam.d/sudo.pacnew": "#%PAM-1.0\n"},
     )
@@ -206,7 +243,7 @@ def test_fprintd_list_error_reaches_stderr(tmp_path):
     result = run_check(
         tmp_path,
         sensor_present=True,
-        installed={"libfprint-tod", "libfprint-goodix-53xc"},
+        installed={DRIVER_PACKAGE},
         fprintd_list=f"echo '{error}' >&2\nexit 1\n",
     )
 
@@ -249,7 +286,7 @@ def test_changed_package_file_fails_and_shows_the_diff(
     result = run_check(
         tmp_path,
         sensor_present=True,
-        installed={"libfprint-tod", "libfprint-goodix-53xc"},
+        installed={DRIVER_PACKAGE},
         fprintd_list=FPRINTD_LISTS_SENSOR,
         files=files,
     )
@@ -285,7 +322,7 @@ def test_missing_package_file_fails(tmp_path, package, missing_file, fail_line):
     result = run_check(
         tmp_path,
         sensor_present=True,
-        installed={"libfprint-tod", "libfprint-goodix-53xc"},
+        installed={DRIVER_PACKAGE},
         fprintd_list=FPRINTD_LISTS_SENSOR,
         files={missing_file: None},
     )
@@ -314,7 +351,7 @@ def test_missing_replacement_file_fails(tmp_path, package, missing_file, fail_li
     result = run_check(
         tmp_path,
         sensor_present=True,
-        installed={"libfprint-tod", "libfprint-goodix-53xc"},
+        installed={DRIVER_PACKAGE},
         fprintd_list=FPRINTD_LISTS_SENSOR,
         files={missing_file: None},
     )
@@ -349,7 +386,7 @@ def test_replacement_file_without_added_line_fails(tmp_path, package, files, fai
     result = run_check(
         tmp_path,
         sensor_present=True,
-        installed={"libfprint-tod", "libfprint-goodix-53xc"},
+        installed={DRIVER_PACKAGE},
         fprintd_list=FPRINTD_LISTS_SENSOR,
         files=files,
     )
@@ -362,7 +399,7 @@ def test_polkit_added_line_with_single_spaces_fails(tmp_path):
     result = run_check(
         tmp_path,
         sensor_present=True,
-        installed={"libfprint-tod", "libfprint-goodix-53xc"},
+        installed={DRIVER_PACKAGE},
         fprintd_list=FPRINTD_LISTS_SENSOR,
         files={
             "etc/pam.d/polkit-1": POLKIT_REPLACEMENT_FILE.replace(
@@ -456,7 +493,7 @@ def test_added_line_out_of_place_or_twice_fails(tmp_path, package, files, fail_l
     result = run_check(
         tmp_path,
         sensor_present=True,
-        installed={"libfprint-tod", "libfprint-goodix-53xc"},
+        installed={DRIVER_PACKAGE},
         fprintd_list=FPRINTD_LISTS_SENSOR,
         files=files,
     )
