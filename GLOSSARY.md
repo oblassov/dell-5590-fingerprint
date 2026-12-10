@@ -4,17 +4,23 @@ The Goodix fingerprint sensor in the power button of the Dell G5 5590, USB ID `2
 
 Avoid: scanner, reader, device.
 
+## Open driver
+
+The open-source goodix53x5 libfprint driver from `seaweeduk/goodix53x5-libfprint`, with the GM168SEC family of its pull request #334 and the `27c6:530c` support of `nikicat/goodix53x5-libfprint#1`, which drives the Sensor.
+
+Avoid: new driver, Milan driver, goodix53x5.
+
+## Driver package
+
+The pacman package `libfprint-goodix53x5-533c-git` that ships the Open driver with its own libfprint and fprintd and replaces Arch's fprintd.
+
+Avoid: AUR package.
+
 ## Dell plugin
 
-Dell's closed-source Goodix 53xc driver binary, which TOD libfprint loads to drive the sensor.
+Dell's closed-source Goodix 53xc driver binary, loaded by the `libfprint-tod` fork of libfprint. It drove the Sensor before the Open driver.
 
 Avoid: driver, blob.
-
-## TOD libfprint
-
-The `libfprint-tod` fork of libfprint, which can load vendor driver plugins. It replaces stock libfprint.
-
-Avoid: patched libfprint.
 
 ## Login screen
 
