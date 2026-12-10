@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Installs fprintd, usbutils, TOD libfprint and the Dell plugin through yay,
-# skipping packages already installed. Run by hand: it needs sudo and compiles TOD libfprint.
+# Installs usbutils, then builds and installs the Driver package from
+# packaging/goodix53x5-530c, which replaces Arch's fprintd. Run by hand: it needs
+# sudo and compiles libfprint and fprintd.
 # Then installs the dconf profile and key file that turn off the finger on the Login screen,
 # and compiles them with dconf update.
 # Also installs the PAM files that let sudo and the Admin dialog take a finger before the password.
@@ -9,7 +10,8 @@ set -euo pipefail
 
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 
-yay -S --needed fprintd usbutils libfprint-tod libfprint-goodix-53xc
+sudo pacman -S --needed usbutils
+(cd "$repo/packaging/goodix53x5-530c" && makepkg -sri --needed)
 
 for file in etc/dconf/profile/gdm etc/dconf/db/gdm.d/00-fingerprint etc/pam.d/sudo etc/pam.d/polkit-1; do
 	sudo install -Dm644 "$repo/$file" "/$file"

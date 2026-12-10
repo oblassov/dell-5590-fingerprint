@@ -4,14 +4,20 @@ This repository sets up the Sensor of the Dell G5 5590 on Arch Linux with GNOME.
 
 ## Install
 
-Run `bin/fingerprint-install` by hand, from a terminal. It uses sudo and compiles TOD libfprint, so it cannot run unattended.
+Run `bin/fingerprint-install` by hand, from a terminal. It uses sudo and compiles libfprint and fprintd, so it cannot run unattended.
 
 The script does these things:
 
-1. It installs fprintd, usbutils, TOD libfprint (`libfprint-tod`) and the Dell plugin (`libfprint-goodix-53xc`) through yay. It skips packages that are already installed.
+1. It installs usbutils, then builds the Driver package from `packaging/goodix53x5-530c` with `makepkg -sri --needed` and installs it. Pacman asks to remove Arch's fprintd, which the Driver package replaces. `-r` removes the build tools after the build.
 2. It installs the dconf profile `/etc/dconf/profile/gdm` and the key file `/etc/dconf/db/gdm.d/00-fingerprint`, which turn the finger off on the Login screen.
 3. It installs `/etc/pam.d/sudo` and `/etc/pam.d/polkit-1`, which let sudo and the Admin dialog try the finger for 10 seconds before asking for the password.
 4. It runs `dconf update` to compile the dconf files.
+
+After the first install, hold the Driver package back from upgrades, so that `yay -Syu --devel` cannot replace it with the AUR build, which lacks `27c6:530c`. Set this line in `/etc/pacman.conf`, or add the package to an `IgnorePkg` line that is already there:
+
+```
+IgnorePkg   = libfprint-goodix53x5-533c-git
+```
 
 The reasons for this setup:
 
@@ -90,11 +96,10 @@ Run these steps in order, from an open root shell:
    dconf update
    ```
 
-4. Remove the Dell plugin, then install stock libfprint. Pacman may ask to replace `libfprint-tod`:
+4. Install Arch's fprintd. Pacman asks to remove the Driver package, which it replaces. Then delete the Driver package from the `IgnorePkg` line in `/etc/pacman.conf`:
 
    ```sh
-   pacman -Rns libfprint-goodix-53xc
-   pacman -S libfprint
+   pacman -S fprintd
    ```
 
 ## Known quirks of the Sensor
