@@ -1,0 +1,120 @@
+#!/usr/bin/env -S python3 -I
+"""Run fingerprint checks against fprintd and count fprintd crashes.
+
+Each cycle runs in its own process, so that the D-Bus client really goes away:
+  release: after the result, stop the check and release the Sensor (what pam_fprintd does)
+  vanish:  after the result, exit without stopping or releasing
+The parent alternates the two modes and counts new fprintd core dumps after each cycle.
+"""
+
+import os
+import subprocess
+import sys
+import time
+
+CYCLES = 40
+CHECK_TIMEOUT_S = 15
+SETTLE_S = 3
+
+
+def run_cycle(mode):
+    from gi.repository import Gio, GLib
+
+    bus = Gio.bus_get_sync(Gio.BusType.SYSTEM)
+    device_iface = "net.reactivated.Fprint.Device"
+
+    def call(path, iface, method, args=None):
+        return bus.call_sync(
+            "net.reactivated.Fprint",
+            path,
+            iface,
+            method,
+            args,
+            None,
+            Gio.DBusCallFlags.NONE,
+            20000,
+            None,
+        )
+
+    dev = call(
+        "/net/reactivated/Fprint/Manager",
+        "net.reactivated.Fprint.Manager",
+        "GetDefaultDevice",
+    ).unpack()[0]
+    loop = GLib.MainLoop()
+    outcome = {"result": "timeout"}
+
+    def on_status(_conn, _sender, _path, _iface, _signal, params):
+        result, done = params.unpack()
+        outcome["result"] = result
+        if done:
+            loop.quit()
+
+    bus.signal_subscribe(
+        "net.reactivated.Fprint",
+        device_iface,
+        "VerifyStatus",
+        dev,
+        None,
+        Gio.DBusSignalFlags.NONE,
+        on_status,
+    )
+    call(dev, device_iface, "Claim", GLib.Variant("(s)", ("",)))
+    call(dev, device_iface, "VerifyStart", GLib.Variant("(s)", ("any",)))
+    GLib.timeout_add_seconds(CHECK_TIMEOUT_S, loop.quit)
+    loop.run()
+    print(f"    result: {outcome['result']}", flush=True)
+
+    if mode == "release":
+        call(dev, device_iface, "VerifyStop")
+        call(dev, device_iface, "Release")
+    # vanish: exit with the Sensor still claimed, so fprintd runs its client-vanished handler
+
+
+def crash_count():
+    out = subprocess.run(
+        ["coredumpctl", "list", "/usr/lib/fprintd", "--no-legend", "--no-pager"],
+        check=False,
+        capture_output=True,
+        text=True,
+    ).stdout
+    return len(out.splitlines())
+
+
+def main():
+    totals = {"release": [0, 0], "vanish": [0, 0]}  # mode: [cycles, crashes]
+    for i in range(1, CYCLES + 1):
+        mode = "release" if i % 2 else "vanish"
+        print(f"cycle {i}/{CYCLES} mode={mode}", flush=True)
+        before = crash_count()
+        print("    touch the sensor now", flush=True)
+        child = subprocess.run(
+            [sys.executable, "-I", os.path.abspath(__file__), mode],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=CHECK_TIMEOUT_S + 30,
+        )
+        for line in child.stdout.splitlines():
+            if "result:" in line:
+                print(line, flush=True)
+        if child.returncode != 0:
+            stderr_lines = child.stderr.strip().splitlines()
+            last_line = (stderr_lines or [f"exit code {child.returncode}"])[-1]
+            print(f"    client error: {last_line}", flush=True)
+        time.sleep(SETTLE_S)
+        crashed = crash_count() - before
+        totals[mode][0] += 1
+        totals[mode][1] += crashed
+        print(f"    fprintd crashed: {'YES' if crashed else 'no'}", flush=True)
+        time.sleep(1)
+
+    for mode, (cycles, crashes) in totals.items():
+        print(f"summary mode={mode} cycles={cycles} crashes={crashes}")
+
+
+if __name__ == "__main__":
+    if len(sys.argv) == 2:
+        run_cycle(sys.argv[1])
+    else:
+        main()

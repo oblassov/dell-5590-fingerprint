@@ -79,6 +79,10 @@ Sudo, the Admin dialog and the Lock screen must accept the password when fprintd
 4. Run `sudo systemctl unmask --runtime fprintd`.
 5. Run `sudo -k; sudo true`, do not touch the Sensor, and confirm that the password prompt appears after 10 seconds. This covers a Sensor that does not respond, such as during its overheating lockout.
 
+### Check the Open driver under load
+
+After a rebuild of the Driver package, run `tools/fingerprint-crash-loop` and touch the Sensor with an enrolled finger at each prompt. It runs 40 checks through fprintd, which take 6 to 13 minutes depending on how many wait out their 15-second timeout, and prints after each check whether fprintd crashed. Half of the checks release the Sensor as pam_fprintd does; the other half end without releasing it. The Open driver passed 40 checks without a crash (`docs/adr/0001-open-driver.md`), so any crash is new.
+
 ## Undo
 
 Run these steps in order, from an open root shell:
