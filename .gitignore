@@ -1,0 +1,6 @@
+packaging/*/src/
+packaging/*/pkg/
+packaging/*/*.pkg.tar.zst
+packaging/*/goodix53x5-libfprint/
+packaging/*/libfprint/
+packaging/*/fprintd/

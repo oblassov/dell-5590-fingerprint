@@ -1,0 +1,22 @@
+diff -ru a/drivers/goodix53x5/goodix53x5.c b/drivers/goodix53x5/goodix53x5.c
+--- a/drivers/goodix53x5/goodix53x5.c
++++ b/drivers/goodix53x5/goodix53x5.c
+@@ -142,6 +142,7 @@
+   { .vid = 0x27c6, .pid = 0x5385, },
+   { .vid = 0x27c6, .pid = 0x5395, },
+   { .vid = 0x27c6, .pid = 0x533c, .driver_data = GOODIX_FAMILY_GM168SEC },
++  { .vid = 0x27c6, .pid = 0x530c, .driver_data = GOODIX_FAMILY_GM168SEC },
+   { .vid = 0, .pid = 0, .driver_data = 0 },
+ };
+ 
+diff -ru a/udev/99-goodix53x5-milan-persist.rules b/udev/99-goodix53x5-milan-persist.rules
+--- a/udev/99-goodix53x5-milan-persist.rules
++++ b/udev/99-goodix53x5-milan-persist.rules
+@@ -1,5 +1,5 @@
+ # Keep supported Milan sensors attached across USB power loss during hibernation.
+-ACTION=="add", SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="27c6", ATTR{idProduct}=="5335|533c|5385|5395", TEST=="power/persist", ATTR{power/persist}="1"
++ACTION=="add", SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="27c6", ATTR{idProduct}=="5335|530c|533c|5385|5395", TEST=="power/persist", ATTR{power/persist}="1"
+ 
+ # Start the paired daemon at enumeration so the first claim finds a ready sensor.
+-ACTION=="add", SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="27c6", ATTR{idProduct}=="5335|533c|5385|5395", TAG+="systemd", ENV{SYSTEMD_WANTS}+="fprintd.service"
++ACTION=="add", SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="27c6", ATTR{idProduct}=="5335|530c|533c|5385|5395", TAG+="systemd", ENV{SYSTEMD_WANTS}+="fprintd.service"
