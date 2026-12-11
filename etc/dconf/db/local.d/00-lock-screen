@@ -1,0 +1,2 @@
+[org/gnome/login-screen]
+enable-switchable-authentication=false

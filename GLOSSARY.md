@@ -45,3 +45,9 @@ Avoid: polkit prompt, password popup.
 A file the install command puts in `/etc` that replaces a package's file completely, so pacman neither updates it nor warns when the package's file changes: `/etc/dconf/profile/gdm` and `/etc/pam.d/polkit-1`.
 
 Avoid: copy, override, shadow file.
+
+## Switchable authentication
+
+The GNOME login-screen option `enable-switchable-authentication`, on by default, that adds a second set of unlock methods served by the `gdm-switchable-auth` PAM service for SSSD smartcards, passkeys and web login. With fprintd running, it makes the Lock screen loop until it refuses every login.
+
+Avoid: SSSD mode, switchable auth.

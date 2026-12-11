@@ -6,6 +6,8 @@
 # and compiles them with dconf update.
 # Also installs the PAM files that let sudo and the Admin dialog take a finger before the password.
 # /etc/pam.d/polkit-1 replaces the package's /usr/lib/pam.d/polkit-1 completely.
+# Also installs the dconf profile and key file that turn off Switchable authentication,
+# which makes the Lock screen loop until it refuses every login.
 set -euo pipefail
 
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -13,7 +15,8 @@ repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 sudo pacman -S --needed usbutils
 (cd "$repo/packaging/goodix53x5-530c" && makepkg -sri --needed)
 
-for file in etc/dconf/profile/gdm etc/dconf/db/gdm.d/00-fingerprint etc/pam.d/sudo etc/pam.d/polkit-1; do
+for file in etc/dconf/profile/gdm etc/dconf/db/gdm.d/00-fingerprint etc/dconf/profile/user \
+	etc/dconf/db/local.d/00-lock-screen etc/pam.d/sudo etc/pam.d/polkit-1; do
 	sudo install -Dm644 "$repo/$file" "/$file"
 done
 sudo dconf update
