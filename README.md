@@ -10,8 +10,9 @@ The script does these things:
 
 1. It installs usbutils, then builds the Driver package from `packaging/goodix53x5-530c` with `makepkg -sri --needed` and installs it. Pacman asks to remove Arch's fprintd, which the Driver package replaces. `-r` removes the build tools after the build.
 2. It installs the dconf profile `/etc/dconf/profile/gdm` and the key file `/etc/dconf/db/gdm.d/00-fingerprint`, which turn the finger off on the Login screen.
-3. It installs `/etc/pam.d/sudo` and `/etc/pam.d/polkit-1`, which let sudo and the Admin dialog try the finger for 10 seconds before asking for the password.
-4. It runs `dconf update` to compile the dconf files.
+3. It installs the dconf profile `/etc/dconf/profile/user` and the key file `/etc/dconf/db/local.d/00-lock-screen`, which turn Switchable authentication off (see Lock screen loop).
+4. It installs `/etc/pam.d/sudo` and `/etc/pam.d/polkit-1`, which let sudo and the Admin dialog try the finger for 10 seconds before asking for the password.
+5. It runs `dconf update` to compile the dconf files.
 
 After the first install, hold the Driver package back from upgrades, so that `yay -Syu --devel` cannot replace it with the AUR build, which lacks `27c6:530c`. Set this line in `/etc/pacman.conf`, or add the package to an `IgnorePkg` line that is already there:
 
@@ -26,6 +27,12 @@ The reasons for this setup:
 - Every place that accepts a finger also accepts the password.
 
 Before you test sudo after an install, open a root shell in a second terminal and keep it open. If the new `/etc/pam.d/sudo` breaks sudo, use that shell to repair it.
+
+### Lock screen loop
+
+GNOME Shell 51 turns Switchable authentication on by default. When it is on and fprintd is already running at a session's first lock, the Lock screen opens a new GDM reauthentication channel every 30 to 50 ms. GDM keeps every worker it starts, so after about 11 seconds the session's GDM worker reaches its limit of 1024 open files, and the Lock screen refuses both the finger and the password. The Driver package's udev rule `99-goodix53x5-milan-persist.rules` starts fprintd at boot, so every session hits the loop on its first lock. Turning Switchable authentication off stops the loop. This machine does not use it: it serves only SSSD smartcards, passkeys and web login, and Arch's gdm ships no `gdm-switchable-auth` PAM file.
+
+If the Lock screen refuses you, press Ctrl+Alt+F3, log in, and run `loginctl unlock-sessions`. Then log out and back in before you lock again, because the session's GDM worker stays out of files.
 
 ### Files after a package update
 
@@ -66,6 +73,7 @@ The steps, in order:
 5. `/etc/dconf/profile/gdm` matches gdm: it has the line `system-db:gdm` once, directly after `user-db:user`, and without that line it equals `/usr/share/dconf/profile/gdm`. Without that line the Login screen accepts a finger again, so the step also FAILs when the line is missing. The step also FAILs when the line is doubled or out of place.
 6. `/etc/pam.d/polkit-1` matches polkit: it has the line `auth       sufficient   pam_fprintd.so timeout=10` once, directly before `auth       include      system-auth`, and without that line it equals `/usr/lib/pam.d/polkit-1`. The step also FAILs when the line is doubled or out of place.
 7. `/etc/pam.d/sudo.pacnew` does not exist.
+8. Switchable authentication is off: `gsettings get org.gnome.login-screen enable-switchable-authentication` prints `false`. See Lock screen loop.
 
 Run the check after each system update, because an update can change the package file behind a Replacement file.
 
@@ -101,10 +109,11 @@ Run these steps in order, from an open root shell:
    rm /etc/pam.d/polkit-1
    ```
 
-3. Delete the dconf profile and key file, then compile dconf again:
+3. Delete the dconf profiles and key files, then compile dconf again:
 
    ```sh
-   rm /etc/dconf/profile/gdm /etc/dconf/db/gdm.d/00-fingerprint
+   rm /etc/dconf/profile/gdm /etc/dconf/db/gdm.d/00-fingerprint \
+     /etc/dconf/profile/user /etc/dconf/db/local.d/00-lock-screen
    dconf update
    ```
 

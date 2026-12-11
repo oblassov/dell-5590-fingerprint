@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Checks, step by step, that the Driver package is installed and held back from
 # upgrades and fprintd sees the Sensor, that each Replacement file still matches
-# the package file it replaces, and that pacman has left no
-# /etc/pam.d/sudo.pacnew to merge.
+# the package file it replaces, that pacman has left no
+# /etc/pam.d/sudo.pacnew to merge, and that Switchable authentication is off.
 # Prints one PASS or FAIL line per step and stops at the first failure.
 # A failing step's command output goes to stderr.
 # FINGERPRINT_ROOT, empty by default, goes before each Replacement file,
@@ -97,4 +97,11 @@ if [[ -e ${FINGERPRINT_ROOT-}/etc/pam.d/sudo.pacnew ]]; then
 	fail "/etc/pam.d/sudo has no pacnew: /etc/pam.d/sudo.pacnew exists" ""
 else
 	pass "/etc/pam.d/sudo has no pacnew"
+fi
+
+if output=$(gsettings get org.gnome.login-screen enable-switchable-authentication 2>&1) &&
+	[[ $output == false ]]; then
+	pass "Switchable authentication off"
+else
+	fail "Switchable authentication off: enable-switchable-authentication is not false" "$output"
 fi

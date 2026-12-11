@@ -70,11 +70,13 @@ def run_check(
     fprintd_list,
     files=None,
     ignored=(DRIVER_PACKAGE,),
+    switchable="false",
 ):
-    """Run fingerprint-check with stub lsusb, pacman, pacman-conf and fprintd-list
-    first on PATH.
+    """Run fingerprint-check with stub lsusb, pacman, pacman-conf, fprintd-list and
+    gsettings first on PATH.
 
-    pacman-conf lists ignored as IgnorePkg. FINGERPRINT_ROOT is tmp_path, which
+    pacman-conf lists ignored as IgnorePkg, and gsettings prints switchable as the
+    value of enable-switchable-authentication. FINGERPRINT_ROOT is tmp_path, which
     holds MATCHING_FILES updated by files.
     """
     if sensor_present:
@@ -102,6 +104,13 @@ def run_check(
     )
 
     write_stub(tmp_path, "fprintd-list", fprintd_list)
+
+    write_stub(
+        tmp_path,
+        "gsettings",
+        '[ "$*" = "get org.gnome.login-screen enable-switchable-authentication" ]'
+        f" || exit 1\necho '{switchable}'\n",
+    )
 
     write_files(tmp_path, {**MATCHING_FILES, **(files or {})})
 
@@ -214,7 +223,28 @@ def test_all_steps_pass(tmp_path):
         "PASS /etc/dconf/profile/gdm matches gdm",
         "PASS /etc/pam.d/polkit-1 matches polkit",
         "PASS /etc/pam.d/sudo has no pacnew",
+        "PASS Switchable authentication off",
     ]
+
+
+def test_switchable_authentication_on_fails_step_8(tmp_path):
+    result = run_check(
+        tmp_path,
+        sensor_present=True,
+        installed={DRIVER_PACKAGE},
+        fprintd_list=FPRINTD_LISTS_SENSOR,
+        switchable="true",
+    )
+
+    assert result.returncode != 0
+    assert result.stdout.splitlines() == [
+        *SENSOR_PASS_LINES,
+        GDM_PASS_LINE,
+        "PASS /etc/pam.d/polkit-1 matches polkit",
+        "PASS /etc/pam.d/sudo has no pacnew",
+        "FAIL Switchable authentication off: enable-switchable-authentication is not false",
+    ]
+    assert "true" in result.stderr
 
 
 def test_sudo_pacnew_fails_step_7(tmp_path):
